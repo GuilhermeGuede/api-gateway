@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\StatusPagamento;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class PagamentoTest extends TestCase
@@ -12,6 +13,8 @@ class PagamentoTest extends TestCase
 
     public function test_cria_pagamento_valido_com_status_pendente(): void
     {
+        Http::fake(['*' => Http::response(['id' => 'pix_teste', 'status' => 'pending'], 201)]);
+
         $resposta = $this->postJson('/api/pagamentos', [
             'nome_cliente' => 'Cliente Fictício',
             'email_cliente' => 'cliente@example.com',
@@ -59,5 +62,49 @@ class PagamentoTest extends TestCase
             ->assertJson([
                 'message' => 'Pagamento não encontrado.',
             ]);
+    }
+
+    public function test_cria_pagamento_aprovado_quando_gateway_aprova(): void
+    {
+        Http::fake(['*' => Http::response(['id' => 'pix_aprovado', 'status' => 'approved'], 201)]);
+
+        $this->postJson('/api/pagamentos', $this->dadosPagamento())
+            ->assertCreated()
+            ->assertJsonPath('data.status', StatusPagamento::APROVADO->value)
+            ->assertJsonPath('data.id_pagamento_gateway', 'pix_aprovado');
+    }
+
+    public function test_recusa_do_gateway_e_convertida_para_recusado(): void
+    {
+        Http::fake(['*' => Http::response(['id' => 'pix_recusado', 'status' => 'declined'], 201)]);
+
+        $this->postJson('/api/pagamentos', $this->dadosPagamento())
+            ->assertCreated()
+            ->assertJsonPath('data.status', StatusPagamento::RECUSADO->value);
+    }
+
+    public function test_erro_do_gateway_marca_pagamento_como_falhou(): void
+    {
+        Http::fake(['*' => Http::response(['error' => 'sandbox_unavailable'], 503)]);
+
+        $this->postJson('/api/pagamentos', $this->dadosPagamento())
+            ->assertStatus(502)
+            ->assertJsonPath('message', 'O gateway recusou a criação do pagamento.');
+
+        $this->assertDatabaseHas('pagamentos', [
+            'email_cliente' => 'cliente@example.com',
+            'status' => StatusPagamento::FALHOU->value,
+        ]);
+    }
+
+    private function dadosPagamento(): array
+    {
+        return [
+            'nome_cliente' => 'Cliente Fictício',
+            'email_cliente' => 'cliente@example.com',
+            'valor' => '149.90',
+            'moeda' => 'BRL',
+            'metodo_pagamento' => 'pix',
+        ];
     }
 }

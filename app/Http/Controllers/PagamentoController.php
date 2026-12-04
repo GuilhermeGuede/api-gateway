@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\CriarPagamentoRequest;
 use App\Http\Resources\PagamentoResource;
+use App\Exceptions\GatewayPagamentoException;
 use App\Services\ServicoPagamento;
 use Illuminate\Http\JsonResponse;
 
@@ -15,7 +16,13 @@ class PagamentoController extends Controller
 
     public function criar(CriarPagamentoRequest $request): JsonResponse
     {
-        $pagamento = $this->servicoPagamento->criar($request->validated());
+        try {
+            $pagamento = $this->servicoPagamento->criar($request->validated());
+        } catch (GatewayPagamentoException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 502);
+        }
 
         return (new PagamentoResource($pagamento))
             ->response()

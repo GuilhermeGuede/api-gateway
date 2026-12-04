@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'juntos_se_faz' => [
+        'url' => env('JUNTOS_SE_FAZ_URL', 'https://www.juntosefaz.com.br/gateway/api/v1'),
+        'token' => env('JUNTOS_SE_FAZ_TOKEN'),
+        'timeout' => env('JUNTOS_SE_FAZ_TIMEOUT', 10),
+    ],
+
 ];
