@@ -1,66 +1,71 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# API de Pagamentos
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+API REST de uma loja virtual fictícia para criar e consultar pagamentos Pix em BRL. A aplicação registra a transação no PostgreSQL e integra a criação com o gateway Juntos Se Faz em staging.
 
-## About Laravel
+## Arquitetura
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- **HTTP**: rotas, `CriarPagamentoRequest`, controlador e `PagamentoResource`.
+- **Negócio**: `ServicoPagamento`, que grava a tentativa local e coordena o gateway.
+- **Integração**: `GatewayPagamento` e `JuntosSeFazGateway`, usando o cliente HTTP do Laravel.
+- **Persistência**: model `Pagamento` e migrations PostgreSQL.
+- **Execução**: aplicação PHP 8.3/Laravel 12 e banco PostgreSQL em Docker Compose.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Configuração e início
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+1. Copie `.env.example` para `.env` e gere uma chave local:
 
-## Learning Laravel
+   ```powershell
+   Copy-Item .env.example .env
+   docker compose run --rm app php artisan key:generate
+   ```
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+2. Preencha `JUNTOS_SE_FAZ_TOKEN` somente se for usar o staging. Nunca versione `.env`.
+3. Inicie os serviços:
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+   ```powershell
+   docker compose up -d --build
+   docker compose exec app php artisan migrate --force
+   ```
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Documentação
 
-## Laravel Sponsors
+Com os serviços ativos, acesse [Swagger UI](http://localhost:8000/docs). O contrato OpenAPI também está disponível em `/docs/openapi.yaml`.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+## Endpoints
 
-### Premium Partners
+### Criar pagamento
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+```powershell
+curl.exe -X POST http://localhost:8000/api/pagamentos `
+  -H "Content-Type: application/json" `
+  -d '{"nome_cliente":"Cliente Fictício","email_cliente":"cliente@example.com","valor":"149.90","moeda":"BRL","metodo_pagamento":"pix"}'
+```
 
-## Contributing
+O servidor define o status inicial como `pendente`. Com token válido, o resultado do gateway pode convertê-lo para `aprovado`, `recusado` ou `falhou`. Se o gateway recusar, estiver indisponível ou houver timeout, a API responde `502` sem expor credenciais; a tentativa local permanece como `falhou`.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+### Consultar pagamento
 
-## Code of Conduct
+```powershell
+curl.exe http://localhost:8000/api/pagamentos/1
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Retorna `200` quando encontrado e `404` quando o ID local não existe. Entradas inválidas retornam `422`.
 
-## Security Vulnerabilities
+## Testes e qualidade
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Os testes não fazem chamadas reais: usam `Http::fake` para sucesso, recusa e falha do gateway.
 
-## License
+```powershell
+docker compose exec app php artisan test
+docker compose exec app sh -lc "find app tests -name '*.php' -print0 | xargs -0 -n1 php -l"
+```
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+O staging externo é simulado e exige que o token do servidor esteja ativado/configurado em `JUNTOS_SE_FAZ_TOKEN`. Sem ele, a resposta esperada do gateway é erro de autenticação e a API mantém a resposta pública genérica `502`.
+
+## Uso de inteligência artificial
+
+O Codex foi utilizado como apoio durante o planejamento do projeto, a criação do ambiente Docker, a implementação da API de pagamentos, a integração com o gateway Juntos Se Faz, a criação dos testes e a documentação Swagger.
+
+As decisões foram revisadas manualmente. O código foi executado no contêiner, e as migrations e os testes foram executados para validar o funcionamento da aplicação. Os testes automatizados da integração externa usam `Http::fake`, portanto não dependem de credenciais reais.
+
+Uma chamada real ao Juntos Se Faz foi tentada com dados fictícios, mas o staging retornou `401 invalid_token`, pois o token de ativação não foi disponibilizado sem pagamento. Nenhum token ou segredo é armazenado neste repositório.
