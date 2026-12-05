@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\StatusPagamento;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class PagamentoTest extends TestCase
@@ -85,7 +86,20 @@ class PagamentoTest extends TestCase
 
     public function test_erro_do_gateway_marca_pagamento_como_falhou(): void
     {
-        Http::fake(['*' => Http::response(['error' => 'sandbox_unavailable'], 503)]);
+        config(['services.juntos_se_faz.token' => 'segredo-teste']);
+        Log::shouldReceive('error')->once()->withArgs(function (string $mensagem, array $contexto): bool {
+            $serializado = json_encode($contexto);
+
+            return ($contexto['codigo_http'] ?? null) === 503
+                && str_contains($contexto['corpo_resposta'] ?? '', 'sandbox_unavailable')
+                && ! str_contains($serializado, 'Authorization')
+                && ! str_contains($serializado, 'Bearer segredo-teste')
+                && ! str_contains($serializado, 'segredo-teste');
+        });
+        Http::fake(['*' => Http::response([
+            'error' => 'sandbox_unavailable',
+            'echo' => 'Bearer segredo-teste',
+        ], 503)]);
 
         $this->postJson('/api/pagamentos', $this->dadosPagamento())
             ->assertStatus(502)

@@ -1,0 +1,120 @@
+openapi: 3.0.3
+info:
+  title: API de Pagamentos
+  version: 1.0.0
+  description: |
+    API de uma loja virtual para registrar e consultar pagamentos Pix em BRL.
+    Todo pagamento começa como pendente. A criação depende da integração externa
+    configurada por JUNTOS_SE_FAZ_TOKEN; recusas e indisponibilidade retornam 502.
+servers:
+  - url: http://localhost:8000
+    description: Ambiente local
+paths:
+  /api/pagamentos:
+    post:
+      summary: Cria um pagamento Pix
+      operationId: criarPagamento
+      tags: [Pagamentos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriarPagamento'
+            example:
+              nome_cliente: Cliente Fictício
+              email_cliente: cliente@example.com
+              valor: '149.90'
+              moeda: BRL
+              metodo_pagamento: pix
+      responses:
+        '201':
+          description: Pagamento criado e resposta do gateway registrada
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RespostaPagamento'}
+        '422':
+          description: Dados inválidos
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErroValidacao'}
+        '502':
+          description: Gateway recusou ou está indisponível
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+  /api/pagamentos/{id}:
+    get:
+      summary: Consulta um pagamento local
+      operationId: consultarPagamento
+      tags: [Pagamentos]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID inteiro do pagamento local
+          schema: {type: integer, example: 1}
+      responses:
+        '200':
+          description: Pagamento encontrado
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RespostaPagamento'}
+        '404':
+          description: Pagamento não encontrado
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+components:
+  schemas:
+    CriarPagamento:
+      type: object
+      required: [nome_cliente, email_cliente, valor, moeda, metodo_pagamento]
+      properties:
+        nome_cliente: {type: string, maxLength: 255, example: Cliente Fictício}
+        email_cliente: {type: string, format: email, example: cliente@example.com}
+        valor:
+          type: string
+          pattern: '^\\d+(\\.\\d{1,2})?$'
+          description: Valor decimal positivo com no máximo duas casas
+          example: '149.90'
+        moeda: {type: string, enum: [BRL], example: BRL}
+        metodo_pagamento: {type: string, enum: [pix], example: pix}
+    RespostaPagamento:
+      type: object
+      required: [data]
+      properties:
+        data: {$ref: '#/components/schemas/Pagamento'}
+    Pagamento:
+      type: object
+      properties:
+        id: {type: integer, example: 1}
+        nome_cliente: {type: string, example: Cliente Fictício}
+        email_cliente: {type: string, format: email, example: cliente@example.com}
+        valor: {type: string, example: '149.90'}
+        moeda: {type: string, example: BRL}
+        metodo_pagamento: {type: string, example: pix}
+        status:
+          type: string
+          enum: [pendente, aprovado, recusado, falhou]
+          description: Estado inicial pendente; estados posteriores vêm do gateway.
+          example: pendente
+        gateway: {type: string, nullable: true, example: juntos_se_faz}
+        id_pagamento_gateway: {type: string, nullable: true, example: pix_0123456789abcdef}
+        created_at: {type: string, format: date-time, example: '2026-12-04T12:00:00Z'}
+        updated_at: {type: string, format: date-time, example: '2026-12-04T12:00:00Z'}
+    Erro:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string, example: Pagamento não encontrado.}
+    ErroValidacao:
+      type: object
+      required: [message, errors]
+      properties:
+        message: {type: string, example: Os dados informados são inválidos.}
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: {type: string}
